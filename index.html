@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>RADAR // Catalunya</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg:       #090c10;
+    --surface:  #0e1318;
+    --panel:    #121820;
+    --border:   rgba(255,255,255,0.07);
+    --accent:   #00e5ff;
+    --accent2:  #ff6b35;
+    --text:     #c8d8e8;
+    --muted:    #4a6070;
+    --success:  #39ff8a;
+    --warn:     #ffcf40;
+    --danger:   #ff4444;
+    --font-ui:  'Space Mono', monospace;
+    --font-hd:  'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* Subtle scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: var(--font-hd);
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -0.5px;
+    color: #fff;
+  }
+  .logo span { color: var(--accent); }
+
+  .header-meta {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .live-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--success);
+  }
+  .live-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(0.8)} }
+
+  .clock {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+
+  /* ── LAYOUT ── */
+  .app {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    grid-template-rows: 1fr auto;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* ── MAP AREA ── */
+  .map-wrap {
+    position: relative;
+    grid-row: 1 / 3;
+  }
+
+  #map {
+    width: 100%;
+    height: 100%;
+    min-height: 520px;
+  }
+
+  /* Leaflet overrides */
+  .leaflet-container { background: #05090d; }
+  .leaflet-control-zoom {
+    border: 1px solid var(--border) !important;
+    background: var(--surface) !important;
+    box-shadow: none !important;
+  }
+  .leaflet-control-zoom a {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+  .leaflet-control-zoom a:hover { background: var(--panel) !important; color: #fff !important; }
+  .leaflet-control-attribution {
+    background: rgba(9,12,16,0.8) !important;
+    color: var(--muted) !important;
+    font-size: 9px !important;
+    font-family: var(--font-ui) !important;
+  }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+  .leaflet-popup-content-wrapper {
+    background: var(--panel) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 6px !important;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.6) !important;
+    font-family: var(--font-ui) !important;
+    font-size: 11px !important;
+  }
+  .leaflet-popup-tip { background: var(--panel) !important; }
+
+  /* Map overlay UI */
+  .map-top-bar {
+    position: absolute;
+    top: 12px; left: 12px; right: 12px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    z-index: 1000;
+    pointer-events: none;
+  }
+
+  .region-selector {
+    display: flex;
+    gap: 6px;
+    pointer-events: all;
+  }
+
+  .region-btn {
+    padding: 6px 12px;
+    background: rgba(9,12,16,0.88);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: all 0.15s;
+    backdrop-filter: blur(6px);
+  }
+  .region-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.2); }
+  .region-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #000;
+  }
+
+  .timestamp-pill {
+    padding: 6px 12px;
+    background: rgba(9,12,16,0.88);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    font-size: 10px;
+    color: var(--muted);
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    letter-spacing: 0.06em;
+  }
+  .timestamp-pill b { color: var(--accent); font-weight: 400; }
+
+  /* ── PLAYBACK BAR ── */
+  .playback {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .play-btn {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: none;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: transform 0.1s, opacity 0.1s;
+  }
+  .play-btn:hover { opacity: 0.85; transform: scale(1.06); }
+  .play-btn svg { width: 14px; height: 14px; fill: #000; }
+
+  .frame-track {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .frame-dots {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .frame-dot {
+    height: 3px;
+    flex: 1;
+    background: var(--border);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .frame-dot.active { background: var(--accent); }
+  .frame-dot.past { background: rgba(0,229,255,0.3); }
+  .frame-dot:hover { background: rgba(0,229,255,0.6); }
+
+  .playback-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+
+  .speed-btn {
+    padding: 4px 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: 10px;
+    cursor: pointer;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+  .speed-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.2); }
+  .speed-btn.active { color: var(--accent); border-color: var(--accent); }
+
+  /* ── RIGHT SIDEBAR ── */
+  .sidebar {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .sidebar-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-label {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* Legend */
+  .legend-bar-wrap { margin-bottom: 8px; }
+  .legend-bar {
+    height: 10px;
+    border-radius: 2px;
+    background: linear-gradient(to right,
+      #00d4ff 0%,
+      #00c853 20%,
+      #aeea00 40%,
+      #ffca28 55%,
+      #ff6d00 70%,
+      #d50000 85%,
+      #aa00ff 100%
+    );
+    margin-bottom: 5px;
+  }
+  .legend-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .legend-desc {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--text);
+  }
+  .legend-swatch {
+    width: 10px; height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  /* Weather panel */
+  .wx-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .wx-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 10px;
+    position: relative;
+    overflow: hidden;
+  }
+  .wx-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.4;
+  }
+  .wx-card.warn::before { background: var(--warn); }
+  .wx-card.ok::before { background: var(--success); }
+
+  .wx-label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+  .wx-value {
+    font-family: var(--font-hd);
+    font-size: 22px;
+    font-weight: 800;
+    color: #fff;
+    line-height: 1;
+  }
+  .wx-unit {
+    font-family: var(--font-ui);
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+  .wx-loading {
+    font-size: 10px;
+    color: var(--muted);
+    font-style: italic;
+  }
+
+  .wx-desc {
+    grid-column: 1 / -1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 10px;
+  }
+  .wx-desc-text {
+    font-size: 11px;
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  /* Station info */
+  .station-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .station-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 10px;
+  }
+  .station-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent2);
+    flex-shrink: 0;
+  }
+  .station-name { color: var(--text); flex: 1; }
+  .station-freq { color: var(--muted); }
+
+  /* Opacity slider */
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--border);
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+  }
+
+  /* Error banner */
+  .error-banner {
+    display: none;
+    padding: 8px 16px;
+    background: rgba(255,68,68,0.1);
+    border-bottom: 1px solid rgba(255,68,68,0.3);
+    font-size: 10px;
+    color: var(--danger);
+    letter-spacing: 0.05em;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  @media (max-width: 700px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 400px auto auto; }
+    .map-wrap { grid-row: 1; }
+    .sidebar { grid-column: 1; grid-row: 3; border-left: none; border-top: 1px solid var(--border); }
+    .playback { grid-row: 2; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">RAD<span>//</span>AR <span style="font-size:13px;font-weight:400;color:var(--muted);letter-spacing:0.05em">CATALUNYA</span></div>
+  <div class="header-meta">
+    <div class="live-badge"><div class="live-dot"></div> Live</div>
+    <div class="clock" id="clock">--:-- UTC</div>
+  </div>
+</header>
+
+<div class="error-banner" id="error-banner">⚠ Weather data unavailable — check your API key in config.js</div>
+
+<div class="app">
+
+  <!-- MAP -->
+  <div class="map-wrap">
+    <div class="map-top-bar">
+      <div class="region-selector">
+        <button class="region-btn active" onclick="setRegion('cat')">Catalunya</button>
+        <button class="region-btn" onclick="setRegion('ibe')">Iberia</button>
+        <button class="region-btn" onclick="setRegion('med')">W. Med</button>
+      </div>
+      <div class="timestamp-pill">Frame <b id="frame-label">—</b> &nbsp;·&nbsp; <b id="time-label">loading…</b></div>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <!-- PLAYBACK BAR -->
+  <div class="playback">
+    <button class="play-btn" id="play-btn" onclick="togglePlay()" title="Play / Pause">
+      <svg id="play-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+
+    <div class="frame-track">
+      <div class="frame-dots" id="frame-dots"></div>
+      <div class="playback-meta">
+        <span id="oldest-label">—</span>
+        <span id="newest-label">Now</span>
+      </div>
+    </div>
+
+    <button class="speed-btn active" id="spd-1" onclick="setSpeed(1)">1×</button>
+    <button class="speed-btn" id="spd-2" onclick="setSpeed(2)">2×</button>
+    <button class="speed-btn" id="spd-5" onclick="setSpeed(5)">5×</button>
+
+    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+      <span style="font-size:10px;color:var(--muted)">Opacity</span>
+      <input type="range" min="20" max="100" value="70" id="opacity-slider" oninput="setOpacity(this.value)" style="width:80px"/>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+
+    <!-- Current conditions -->
+    <div class="sidebar-section">
+      <div class="section-label">Conditions · Girona</div>
+      <div class="wx-grid" id="wx-grid">
+        <div class="wx-loading">Loading AEMET data…</div>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="sidebar-section">
+      <div class="section-label">Reflectivity</div>
+      <div class="legend-bar-wrap">
+        <div class="legend-bar"></div>
+        <div class="legend-labels">
+          <span>5</span><span>20</span><span>35</span><span>50</span><span>65+ dBZ</span>
+        </div>
+      </div>
+      <div class="legend-desc">
+        <div class="legend-row"><div class="legend-swatch" style="background:#00d4ff"></div>Light drizzle / clouds</div>
+        <div class="legend-row"><div class="legend-swatch" style="background:#00c853"></div>Light rain (5–20 dBZ)</div>
+        <div class="legend-row"><div class="legend-swatch" style="background:#ffca28"></div>Moderate rain (20–40 dBZ)</div>
+        <div class="legend-row"><div class="legend-swatch" style="background:#ff6d00"></div>Heavy rain (40–55 dBZ)</div>
+        <div class="legend-row"><div class="legend-swatch" style="background:#d50000"></div>Very heavy / hail (55+ dBZ)</div>
+        <div class="legend-row"><div class="legend-swatch" style="background:#aa00ff"></div>Extreme / hailstorm (65+ dBZ)</div>
+      </div>
+    </div>
+
+    <!-- Radar stations -->
+    <div class="sidebar-section">
+      <div class="section-label">Radar network</div>
+      <div class="station-list">
+        <div class="station-item">
+          <div class="station-dot"></div>
+          <div class="station-name">La Panadella</div>
+          <div class="station-freq">Meteocat</div>
+        </div>
+        <div class="station-item">
+          <div class="station-dot"></div>
+          <div class="station-name">El Port</div>
+          <div class="station-freq">Meteocat</div>
+        </div>
+        <div class="station-item">
+          <div class="station-dot" style="background:var(--accent)"></div>
+          <div class="station-name">BCN / ANE</div>
+          <div class="station-freq">AEMET</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- About -->
+    <div class="sidebar-section" style="margin-top:auto">
+      <div class="section-label">Sources</div>
+      <div style="font-size:10px;color:var(--muted);line-height:1.8;">
+        Radar composites: <span style="color:var(--text)">RainViewer API</span><br>
+        Conditions: <span style="color:var(--text)">AEMET OpenData</span><br>
+        Meteocat API: <span style="color:var(--warn)">add key in config.js</span><br><br>
+        Updates every <span style="color:var(--text)">5 min</span><br>
+        Loop: last <span style="color:var(--text)">2 hours</span>
+      </div>
+    </div>
+
+  </aside>
+</div>
+
+<script src="config.js"></script>
+<script>
+// ── Clock ──
+function updateClock() {
+  const now = new Date();
+  const h = String(now.getUTCHours()).padStart(2,'0');
+  const m = String(now.getUTCMinutes()).padStart(2,'0');
+  const s = String(now.getUTCSeconds()).padStart(2,'0');
+  document.getElementById('clock').textContent = `${h}:${m}:${s} UTC`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Map init ──
+const GIRONA = [41.98, 2.82];
+const map = L.map('map', { center: GIRONA, zoom: 7, zoomControl: true });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© CartoDB © OpenStreetMap',
+  subdomains: 'abcd', maxZoom: 18
+}).addTo(map);
+
+// Region presets
+const regions = {
+  cat: { center: [41.5, 1.8], zoom: 7 },
+  ibe: { center: [40.0, -3.5], zoom: 5 },
+  med: { center: [40.5, 5.0], zoom: 5 }
+};
+function setRegion(key) {
+  document.querySelectorAll('.region-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  map.flyTo(regions[key].center, regions[key].zoom, { duration: 1.2 });
+}
+
+// Station markers
+const stations = [
+  { name: 'La Panadella — Meteocat C-band', lat: 41.677, lon: 1.373 },
+  { name: 'El Port — Meteocat C-band', lat: 40.814, lon: 0.506 },
+  { name: 'Barcelona/ANE — AEMET', lat: 41.415, lon: 2.073 },
+];
+stations.forEach(s => {
+  L.circleMarker([s.lat, s.lon], {
+    radius: 5, fillColor: '#ff6b35', color: '#fff',
+    weight: 1.5, fillOpacity: 0.9
+  }).addTo(map).bindPopup(`<b>${s.name}</b>`);
+  L.circle([s.lat, s.lon], {
+    radius: 200000, color: '#ff6b35', weight: 0.6,
+    fill: false, dashArray: '4 8', opacity: 0.25
+  }).addTo(map);
+});
+
+L.circleMarker(GIRONA, {
+  radius: 7, fillColor: '#00e5ff', color: '#000', weight: 2, fillOpacity: 1
+}).addTo(map).bindPopup('<b>Girona</b> — your location');
+
+// ── Radar frames ──
+let frames = [];
+let currentFrame = 0;
+let playing = false;
+let speed = 1;
+let animTimer = null;
+let radarLayer = null;
+let radarOpacity = 0.70;
+
+async function loadFrames() {
+  try {
+    const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+    const data = await res.json();
+    frames = data.radar.past;
+    buildDots();
+    showFrame(frames.length - 1);
+    updateTimeLabels();
+  } catch(e) {
+    console.error('RainViewer error', e);
+    document.getElementById('time-label').textContent = 'radar unavailable';
+  }
+}
+
+function buildDots() {
+  const container = document.getElementById('frame-dots');
+  container.innerHTML = '';
+  frames.forEach((_, i) => {
+    const dot = document.createElement('div');
+    dot.className = 'frame-dot';
+    dot.onclick = () => { stopPlay(); showFrame(i); };
+    container.appendChild(dot);
+  });
+}
+
+function updateDots() {
+  const dots = document.querySelectorAll('.frame-dot');
+  dots.forEach((d, i) => {
+    d.className = 'frame-dot' + (i === currentFrame ? ' active' : i < currentFrame ? ' past' : '');
+  });
+}
+
+function showFrame(idx) {
+  if (!frames.length) return;
+  currentFrame = idx;
+  const frame = frames[idx];
+  const url = `https://tilecache.rainviewer.com${frame.path}/256/{z}/{x}/{y}/2/1_1.png`;
+
+  if (radarLayer) map.removeLayer(radarLayer);
+  radarLayer = L.tileLayer(url, { opacity: radarOpacity, attribution: '© RainViewer' }).addTo(map);
+
+  const d = new Date(frame.time * 1000);
+  const hh = String(d.getUTCHours()).padStart(2,'0');
+  const mm = String(d.getUTCMinutes()).padStart(2,'0');
+  document.getElementById('time-label').textContent = `${hh}:${mm} UTC`;
+  document.getElementById('frame-label').textContent = `${idx + 1} / ${frames.length}`;
+  updateDots();
+}
+
+function updateTimeLabels() {
+  if (!frames.length) return;
+  const oldest = new Date(frames[0].time * 1000);
+  const oh = String(oldest.getUTCHours()).padStart(2,'0');
+  const om = String(oldest.getUTCMinutes()).padStart(2,'0');
+  document.getElementById('oldest-label').textContent = `${oh}:${mm} UTC`;
+  document.getElementById('newest-label').textContent = 'Now';
+}
+
+function nextFrame() {
+  const next = (currentFrame + 1) % frames.length;
+  showFrame(next);
+  if (next === 0) {
+    // pause briefly at end then restart
+    clearInterval(animTimer);
+    setTimeout(() => { if (playing) startPlay(); }, 800);
+  }
+}
+
+function startPlay() {
+  const interval = Math.round(700 / speed);
+  animTimer = setInterval(nextFrame, interval);
+  document.getElementById('play-icon').innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+}
+
+function stopPlay() {
+  clearInterval(animTimer);
+  animTimer = null;
+  playing = false;
+  document.getElementById('play-icon').innerHTML = '<path d="M8 5v14l11-7z"/>';
+}
+
+function togglePlay() {
+  playing = !playing;
+  if (playing) startPlay(); else stopPlay();
+}
+
+function setSpeed(s) {
+  speed = s;
+  [1,2,5].forEach(v => document.getElementById(`spd-${v}`).classList.toggle('active', v === s));
+  if (playing) { stopPlay(); playing = true; startPlay(); }
+}
+
+function setOpacity(val) {
+  radarOpacity = val / 100;
+  if (radarLayer) radarLayer.setOpacity(radarOpacity);
+}
+
+// Refresh radar every 5 min
+loadFrames();
+setInterval(loadFrames, 5 * 60 * 1000);
+
+// ── AEMET weather conditions ──
+async function loadWeather() {
+  if (!window.AEMET_API_KEY || AEMET_API_KEY === 'YOUR_AEMET_KEY_HERE') {
+    renderWeatherError();
+    return;
+  }
+  try {
+    // Girona station: 0367 (Girona airport)
+    const stationId = '0367';
+    const url = `https://opendata.aemet.es/opendata/api/observacion/convencional/datos/estacion/${stationId}/?api_key=${AEMET_API_KEY}`;
+    const meta = await fetch(url).then(r => r.json());
+    if (!meta.datos) throw new Error('no data url');
+    const obs = await fetch(meta.datos).then(r => r.json());
+    const latest = obs[obs.length - 1];
+    renderWeather(latest);
+  } catch(e) {
+    document.getElementById('error-banner').style.display = 'block';
+    renderWeatherError();
+  }
+}
+
+function renderWeather(d) {
+  const temp = d.ta != null ? d.ta.toFixed(1) : '—';
+  const hum  = d.hr != null ? Math.round(d.hr) : '—';
+  const wind = d.vv != null ? (d.vv * 3.6).toFixed(0) : '—';
+  const pres = d.pres != null ? d.pres.toFixed(0) : '—';
+  const desc = d.tiempo || '';
+
+  const tempClass = parseFloat(temp) > 28 ? 'warn' : 'ok';
+  const windClass = parseFloat(wind) > 50 ? 'warn' : '';
+
+  document.getElementById('wx-grid').innerHTML = `
+    <div class="wx-card ${tempClass}">
+      <div class="wx-label">Temperature</div>
+      <div class="wx-value">${temp}</div>
+      <div class="wx-unit">°C</div>
+    </div>
+    <div class="wx-card">
+      <div class="wx-label">Humidity</div>
+      <div class="wx-value">${hum}</div>
+      <div class="wx-unit">%</div>
+    </div>
+    <div class="wx-card ${windClass}">
+      <div class="wx-label">Wind</div>
+      <div class="wx-value">${wind}</div>
+      <div class="wx-unit">km/h</div>
+    </div>
+    <div class="wx-card">
+      <div class="wx-label">Pressure</div>
+      <div class="wx-value">${pres}</div>
+      <div class="wx-unit">hPa</div>
+    </div>
+    ${desc ? `<div class="wx-desc"><div class="wx-label">Conditions</div><div class="wx-desc-text">${desc}</div></div>` : ''}
+  `;
+}
+
+function renderWeatherError() {
+  document.getElementById('wx-grid').innerHTML = `
+    <div style="grid-column:1/-1;font-size:10px;color:var(--muted);line-height:1.8;">
+      Add your AEMET key to <code style="color:var(--accent)">config.js</code> to see live conditions from Girona airport station.<br><br>
+      <span style="color:var(--text)">opendata.aemet.es</span> → register → free API key.
+    </div>`;
+}
+
+loadWeather();
+setInterval(loadWeather, 10 * 60 * 1000);
+</script>
+</body>
+</html>
