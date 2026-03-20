@@ -1,0 +1,18 @@
+# API keys — never commit these
+config.py
+config.js
+
+# Data cache written by fetch.py
+data/
+
+# Python
+__pycache__/
+*.pyc
+.env
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
